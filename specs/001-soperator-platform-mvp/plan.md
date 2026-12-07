@@ -96,7 +96,7 @@ research.md or carried as an explicit hand-run verification item:
 |---|---|---|---|
 | I. Container-First | All tools pinned in the image; host needs only a runtime and git; one build command; runtime config not baked in | ✅ | R3, R4: `ubuntu:26.04` by digest, Ubuntu packages pinned by version from a fixed apt snapshot, downloaded tools in `image/tools.lock` with SHA-256; `./build.sh image` builds natively and needs only the runtime; config from `sopctl.yaml`, mounts, env, args |
 | II. Infrastructure as Code | Cloud resources via Terraform; mutating CLI use documented; versions and lock file pinned | ✅ with documented exceptions | The recipe owns every cluster resource. sopctl commits `recipe/terraform.lock.hcl` (upstream has none). Out-of-band mutations are listed in **Remote Mutations Outside Terraform** below and shown in each plan preview (FR-037). |
-| III. Safe Remote Operations | Preview before mutation; explicit destructive confirmation; idempotent; no leaked credentials; least privilege | ✅ | `auth` looks up what exists, shows what it will create or reuse (SA, tenant-wide `editors` membership, new key and existing key count) and asks before creating it; `--dry-run` stops there (R5, FR-015). `up` runs the doctor checks before bootstrap and stops on any `fail`; `--skip-doctor` is explicit and logged (R9, FR-017). `up`'s bootstrap stage previews the access key, the Nebius state bucket and the project claim, and asks before creating the bucket or the claim; it never creates the SA or its `editors` membership, which only `auth` does (R9, FR-021a). `down` keeps protected filesystems by excluding them from a targeted destroy plan, so they stay in state and under Terraform (Principle II), and releases the claim only when state is left empty (R9). Saved plan → summary → apply exactly that plan (R9). Stateful destroy needs `--confirm-destroy` even with `--yes`. `cancel` needs confirmation; Ctrl-C never ends a job (R14). Stage records and no-change detection give idempotence. A redactor covers all output (R16). Short-lived storage keys. ⚠ The SA is in `editors`, which the recipe requires; least privilege is limited by upstream. ⚠ All project users share cluster root and the same SA (FR-033f, R20); recorded in Complexity Tracking. |
+| III. Safe Remote Operations | Preview before mutation; explicit destructive confirmation; idempotent; no leaked credentials; least privilege | ✅ | `auth` looks up what exists, shows what it will create or reuse (SA, tenant-wide `editors` membership, new key and existing key count) and asks before creating it; `--dry-run` stops there (R5, FR-015). `up` runs the doctor checks before bootstrap and stops on any `fail`; `--skip-doctor` is explicit and logged (R9, FR-017). `up`'s bootstrap stage previews the access key, the Nebius state bucket and the project claim, and asks before creating the bucket or the claim; it never creates the SA or its `editors` membership, which only `auth` does (R9, FR-021a). `down` keeps protected filesystems by excluding them from a targeted destroy plan (a plain `plan -destroy` when none are kept), so they stay in state and under Terraform (Principle II), and releases the claim only when state holds no managed resources, data sources ignored (R9, FR-008b). Saved plan → summary → apply exactly that plan (R9). Stateful destroy needs `--confirm-destroy` even with `--yes`. `cancel` needs confirmation; Ctrl-C never ends a job (R14). Stage records and no-change detection give idempotence. A redactor covers all output (R16). Short-lived storage keys. ⚠ The SA is in `editors`, which the recipe requires; least privilege is limited by upstream. ⚠ All project users share cluster root and the same SA (FR-033f, R20); recorded in Complexity Tracking. |
 | IV. Requirements-Driven Tech | Language choices named with drivers; second language justified; deps pinned | ✅ | R1/R2 name Python with its drivers. POSIX sh and bash are justified in Complexity Tracking. `uv.lock`, `tools.lock` and `recipe.lock` are committed. |
 | V. Simplicity & Proportional Testing | YAGNI; remote-deciding logic tested offline; live tests opt-in and self-cleaning | ✅ | Offline unit, contract and integration tests cover overrides, plan classification, resume, identity, validation and redaction (R19). Live tests are marked and run `down` in teardown. Deferred items stay out (UI, cost guard, quota API, NeMo/MPI). |
 | VI. Wrap Soperator, Don't Fork | Pinned upstream release recorded; no in-place edits; patches as files | ✅ | `recipe/recipe.lock` holds the commit and tarball SHA-256. Files are byte-copied and integrity-checked; overrides only (R6). `recipe/patches/` is empty. Upgrades are a separate change with a plan diff (spec Edge Case). |
@@ -119,24 +119,35 @@ account are recorded in Complexity Tracking (Principle VII, Governance). The ima
 digest-pinned Ubuntu 26.04 base, a fixed apt snapshot and pinned tools, and builds natively
 with only a container runtime (Principle I).
 **Gate result (re-check after the second 2026-12-07 analysis)**: PASS. `up` no longer
-mutates before its preview. Its bootstrap stage shows the access key, the state bucket and
-the project claim, and asks before creating the bucket or the claim. It no longer creates the
-SA or its `editors` membership; `auth` alone does (Principle III, FR-021a). A project claim
-keyed by the Nebius tenant and project enforces one sopctl project per Nebius project
-(Principle VII, FR-008b). Offline tests now cover `state unlock`, bootstrap idempotence and
+creates a bucket, claim or Terraform resource before its preview; the only earlier calls are
+short-lived access-key creates and deletes (`identity`, `doctor`, `bootstrap`). Its bootstrap
+stage shows the access key, the state bucket and the project claim, and asks before creating
+the bucket or the claim. It no longer creates the SA or its `editors` membership; `auth`
+alone does (Principle III, FR-021a). A project claim keyed by the Nebius tenant and project
+enforces one sopctl project per Nebius project (Principle VII, FR-008b). Offline tests now cover `state unlock`, bootstrap idempotence and
 `down`'s jail warning (Principle V). sopctl's own pinned files ship in `/opt/sopctl/pins/`,
 so the installed container never reads the repository (Principle I, R3). `down` keeps
 protected filesystems through a targeted destroy plan, not `terraform state rm`. They stay
 managed in state, and deleting them goes through `recipe_overrides`, `up` and `down`, never
 the console (Principle II, R9).
+**Gate result (re-check after the third and fourth 2026-12-07 analyses)**: PASS. The
+statement that `up` makes no mutating call before its confirmation is narrowed to what
+`identity` and `doctor` need: short-lived access-key creates and deletes, shown but not
+prompted, as runtime credentials (Principle III, R9, R19). `down` saves an untargeted destroy
+plan when no protected filesystem is kept, and releases the project claim once state holds no
+managed resources, ignoring data sources (FR-008b, FR-025). Checkpoints sync under the
+artifacts location (FR-028), and the training-repo contract keeps training when the tracker is
+unreachable. None of these changes adds a mutation or a violation.
 
 ### Remote Mutations Outside Terraform (Constitution II, FR-037)
 
 `auth` shows the first three rows in its own preview and asks before running them; no other
 command runs them. `up`'s `bootstrap` stage shows the access key, the state bucket and the
 project claim in its own summary, and asks before creating the bucket or the claim (R9).
-`down`'s summary lists the key deletions and the claim release. Every other mutation below is
-shown in the `plan`/`up` preview's `out_of_band` list before it runs.
+`down`'s summary lists the key deletions and the claim release. Short-lived storage access
+keys are created and deleted by `identity` and `doctor` before any preview; they are runtime
+credentials and appear in the stage output, not in a confirmation. Every other mutation below
+is shown in the `plan`/`up` preview's `out_of_band` list before it runs.
 
 | Operation | Tool | Command(s) | Why not Terraform |
 |---|---|---|---|
