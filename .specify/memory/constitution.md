@@ -125,9 +125,10 @@ Rationale: one code path means one set of tests and no behaviour that only one i
   Cloudflare providers where used, and those Soperator itself requires (Kubernetes, Helm, Flux).
 - Image toolset, all pinned: Terraform (at or above Soperator's minimum), `nebius` CLI,
   `kubectl`, `jq`, GNU coreutils, and the AWS CLI where AWS is used.
-- Terraform state MUST be stored in a remote backend, not on a developer's disk.
-  TODO(TF_STATE_BACKEND): choose between Nebius Object Storage (Soperator's default),
-  AWS S3 and Cloudflare R2.
+- Terraform state MUST be stored in a remote S3-compatible backend, not on a developer's disk.
+  Nebius Object Storage is the default (Soperator's own state location); AWS S3 is supported.
+  Cloudflare R2 is not a supported state backend until a feature's plan adds it. The state
+  bucket MUST have versioning enabled, and the backend MUST lock state.
 - Container runtimes: Docker is the reference runtime for cross-platform use; rootless, headless
   Podman is the primary development runtime. Images and run instructions MUST work under both.
   Features MUST NOT depend on a Docker daemon socket or other Docker-only behaviour.
@@ -166,4 +167,4 @@ Rationale: one code path means one set of tests and no behaviour that only one i
   - PATCH: clarifications, wording or typo fixes.
 - Compliance is checked at the `/speckit-plan` Constitution Check gate for each feature.
 
-**Version**: 1.1.1 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-06
+**Version**: 1.2.0 | **Ratified**: 2026-12-06 | **Last Amended**: 2026-12-06

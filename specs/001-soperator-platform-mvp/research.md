@@ -529,7 +529,7 @@ reading `nebius/nebius-solutions-library` at commit `02854da7` (`soperator/VERSI
 
 ## Constitution follow-up
 
-- Platform & Tooling Constraints carries `TODO(TF_STATE_BACKEND)`. This plan resolves it:
-  Nebius Object Storage by default, AWS S3 supported, Cloudflare R2 out of scope. A PATCH
-  amendment (1.1.2) should record that. It is not done here, because amendments are the
-  owner's call.
+- Platform & Tooling Constraints carried `TODO(TF_STATE_BACKEND)`. This plan resolves it:
+  Nebius Object Storage by default, AWS S3 supported, Cloudflare R2 out of scope. The owner
+  approved this as constitution v1.2.0. That amendment also makes state-bucket versioning and
+  state locking MUST rules, which this plan already meets (R7).
