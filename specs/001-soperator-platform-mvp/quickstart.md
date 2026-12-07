@@ -20,17 +20,17 @@ in [contracts/project-file.md](./contracts/project-file.md) and
 
 ```sh
 git clone <repo> sopctl && cd sopctl
-./build.sh image     # amd64 + arm64
+./build.sh image     # this host's architecture
 ./build.sh test      # unit, contract and offline integration tests
 ```
 
-**Expect**: both arches build. All tests pass with no network access beyond pulling base
+**Expect**: the image builds for the host's architecture with only the container runtime (no qemu). All tests pass with no network access beyond pulling base
 images (FR-002, Constitution V).
 
 ## 1. Install and version (US1, SC-001)
 
 ```sh
-./launcher/install.sh          # or the curl one-liner
+./launcher/install.sh          # from the clone: builds the image natively, installs the shim
 sopctl version
 ```
 
@@ -65,16 +65,26 @@ manifest. Then:
   and names `sopctl workspace reset`.
 - Run the reset and keep the old `storage.state.url`: commands that touch state exit 3 and
   name the recorded owner (needs the marker from scenario 6, or the fake cloud).
+- Run the reset with `storage.state` left at its default, so the prefix moves with
+  `environment`, and the same Nebius tenant and project: commands that touch state exit 3 and
+  name the owner recorded in the project claim (FR-008b; needs the claim from scenario 6, or
+  the fake cloud).
 
 ## 4. Authenticate (US2 AS1)
 
 ```sh
-sopctl auth            # open the printed link on the host and approve
+sopctl auth --dry-run  # open the printed link on the host and approve; shows what would be created
+sopctl auth            # same summary, then y/N
 sopctl auth --status
+sopctl auth --list-keys
 ```
 
 **Expect**: the profile `sopctl-demo` uses service account `sopctl-demo-sa`, which is a member
-of `editors`. Later commands do not ask for a browser. Not approving within 10 minutes ends
+of `editors`. Before creating anything, `auth` shows the tenant, project and region, marks
+the service account, the tenant-wide `editors` membership and the new key as `create`,
+`reuse` or `skip`, and gives the existing key count; `--dry-run` creates nothing. A second
+user (data scientist) sees `reuse`/`skip` for the account and membership and one new key.
+Later commands do not ask for a browser. Not approving within 10 minutes ends
 with a timeout message and exit 4. *Creates*: a service account, a group membership and an
 auth key.
 
@@ -103,6 +113,21 @@ named check to `fail` with a reason and a fix, and no billable resources created
 The `storage.roundtrip` check leaves no access key and no test object (verify with
 `nebius iam v2 access-key list-by-account`).
 
+**Doctor gate in `up`** (FR-017, US4 AS2), with one seed still in place:
+
+```sh
+sopctl up                    # stops at the doctor stage
+sopctl up --skip-doctor      # proceeds; answer N at the plan confirmation
+grep -i "doctor checks skipped" .sopctl/logs/up-*.log
+```
+
+**Expect**: the first `up` exits 1 before `bootstrap`, shows the failing check's reason and
+fix, and creates nothing. The second warns that doctor was skipped, reaches the plan summary,
+and its saved log and `.sopctl/stages/up.json` record the bypass. Remove the seed afterwards.
+On a fresh project with no state bucket yet, `up`'s doctor stage reports the bucket as `warn`
+("up will create it"), not `fail`. With the service account removed from `editors`,
+`iam.sa_editors` fails and its fix is `sopctl auth`. `up` never adds the membership itself.
+
 ## 6. Up, resume, no-change (US4, SC-004)
 
 ```sh
@@ -112,10 +137,14 @@ sopctl up                   # resumes; re-plans; confirm
 sopctl up                   # "no changes"; nothing applied; exit 0
 ```
 
-**Expect**: the summary shows add/change/destroy counts, `2 × gpu-<platform>`, out-of-band
+**Expect**: on the first `up`, the bootstrap summary appears before anything is created. It
+shows the access key, the state bucket and the project claim as `create`/`reuse`/`rotate`
+and asks `y/N`; answering N exits 3 with nothing created. Later `up`s show the summary
+without a prompt unless the bucket or claim is missing. The plan summary shows add/change/destroy counts, `2 × gpu-<platform>`, out-of-band
 mutations (key, bucket) and unlabelled resources. Output is streamed and saved under
-`.sopctl/logs/`. The ownership marker exists at `<state url>/sopctl-owner.json`. Running a
-second `up` from another checkout during an apply stops with the lock named (US4 AS6).
+`.sopctl/logs/`. The ownership marker exists at `<state url>/sopctl-owner.json` and the
+project claim at `s3://tfstate-slurm-k8s-<md5>/sopctl/project-claim.json`. Running a
+second `up` from another checkout during an apply stops with the lock named (US4 AS7).
 *Creates*: the cluster (~40 min).
 
 ## 7. Verify (US5, SC-005)
@@ -153,6 +182,30 @@ bucket. The cluster's `runs/<run-id>/.secrets.env` is gone. Negative checks:
   `env:NOPE` and no value.
 - A `raw-sbatch` job file submits the script unchanged and still writes a record.
 
+**Detach and cancel** (US6 AS10, AS11):
+
+```sh
+sopctl run job.yaml           # press Ctrl-C once loss lines appear
+sopctl status                 # the run is still running
+sopctl logs <run-id> -f       # resumes following; Ctrl-C again
+sopctl cancel <run-id>        # answer y
+sopctl status <run-id> --json | jq '.result.runs[0].state'
+sopctl cancel <run-id>        # again: reports it is already cancelled, exit 0
+```
+
+**Expect**: Ctrl-C prints the run ID and the `logs -f` command, exits 0, and the job keeps
+running. `cancel` shows the run and asks first; without a TTY and without `--yes` it exits 3.
+After `y`, the state is `cancelled`, the record says so locally and in the bucket, the
+cluster's `runs/<run-id>/.secrets.env` is gone, and checkpoints written before the cancel are
+in the artifacts location. Run this on a second submission, not the timed SC-006 run.
+
+**Second user of the project** (FR-033f): on another host, copy `sopctl.yaml` only (not
+`.sopctl/`), install the project SSH private key, run `sopctl auth`, then `sopctl runs
+--remote` and `sopctl status`. **Expect**: `auth` reuses `sopctl-demo-sa` and only adds a new
+auth key; the second user sees the same runs and can submit and cancel jobs.
+`docs/access-model.md` exists and states that the SSH key gives cluster root and access to
+every run's secrets file.
+
 ## 9. Secret scan (SC-009)
 
 ```sh
@@ -167,15 +220,22 @@ grep -rEf <canary-or-real-secret-patterns> .sopctl/ && echo LEAK || echo clean
 
 **Expect**: `clean`.
 
-## 10. Down (US4 AS5)
+## 10. Down (US4 AS6)
 
 ```sh
 sopctl down                 # type "demo" to confirm
 ```
 
-**Expect**: the cluster is destroyed. The jail and `/data` filesystems (`forbid_deletion`)
-remain. Expired access keys of `sopctl-demo-sa` are deleted. Without the typed name or
-`--confirm-destroy demo`, it exits 3.
+**Expect**: the summary lists the jail and `/data` filesystems (`forbid_deletion`) under
+`kept`. The cluster is destroyed and those filesystems remain, still in the project's state
+(`terraform state list` in `sopctl shell` shows only them). Expired access keys of
+`sopctl-demo-sa` are deleted. The project claim stays, because state is not empty, and
+`release-claim` is recorded as skipped. A later `sopctl up` reuses the kept filesystems.
+Without the typed name or `--confirm-destroy demo`, it exits 3.
+
+**Full teardown** (optional, deletes the data): set `forbid_deletion: false` for both
+filesystems under `cluster.recipe_overrides`, run `sopctl up`, then `sopctl down` with the
+typed name. The filesystems are destroyed, state is empty and the claim is released.
 
 ## Demo-day run order (SC-010)
 

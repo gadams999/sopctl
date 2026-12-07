@@ -11,6 +11,7 @@ file covers structure, relationships, validation and state.
 ```text
 Workspace ──1:1── Project (sopctl.yaml) ──1:1── Terraform state (StorageLocation "state")
    │                 │                                  └── OwnershipMarker
+   │                 ├──1:1── Nebius project ── ProjectClaim (default Nebius state bucket)
    │                 ├── StorageLocation "jobs" (data, code, artifacts, runs prefixes)
    │                 ├── ExperimentTracker? (default)
    │                 └── GeneratedOverride ──derived from── pinned Recipe
@@ -35,6 +36,7 @@ Source: `sopctl.yaml` at the workspace root. Contract: [contracts/project-file.m
 
 | Field | Type | Rules |
 |---|---|---|
+| `version` | const | `1` for this feature; required |
 | `name` | slug | `^[a-z][a-z0-9-]{1,30}[a-z0-9]$`; used in names (service account, profile, labels) |
 | `environment` | enum | `dev`, `staging`, `prod` |
 | `nebius.tenant_id` | string | `^tenant-` |
@@ -52,26 +54,34 @@ Source: `sopctl.yaml` at the workspace root. Contract: [contracts/project-file.m
 | `cluster.data_submount` | object | `{size_gib}` (created, protected) **or** `{existing_id}` (attached as a submount) |
 | `cluster.shared_root` | abs path | default `/data/sopctl`; must lie under a submount path |
 | `cluster.ssh_public_key` | string or `file:` path | parsed as an OpenSSH public key |
-| `cluster.ssh_user` | string | default `root` (recipe gives root keys) |
+| `cluster.ssh_user` | string | default `root` (recipe gives root keys); the one cluster identity every project user shares (FR-033f, research R20) |
 | `cluster.o11y` | bool | default `false` |
 | `cluster.production` | bool | default `false`; `true` requires `cluster.iam_merge_request_url` |
+| `cluster.iam_merge_request_url` | URL? | `https://` URL; required when `production: true`, ignored otherwise; checked by `input.production` |
 | `cluster.recipe_overrides` | map | escape hatch: extra top-level recipe variables, deep-merged last; doctor shows them |
 | `auth.service_account` | string? | default `sopctl-<name>-sa` |
 | `storage.state` | StorageLocation | default Nebius bucket `tfstate-slurm-k8s-<md5>` with prefix `sopctl/<name>/<environment>` |
 | `storage.jobs` | JobStorage | required for `run`/`data stage` |
 | `tracker` | ExperimentTracker? | project default |
-| `labels` | map[str,str] | user labels; keys `environment`, `project`, `managed-by` are reserved |
+| `labels` | map[str,str] | optional user labels; keys `environment`, `sopctl-project`, `managed-by` are reserved |
 
 **Derived**:
 - `identity = (name, environment, tenant_id, project_id)`, the tuple compared against
-  `LocalIdentity` and `OwnershipMarker`.
+  `LocalIdentity`, `OwnershipMarker` and `ProjectClaim`.
 - `effective_labels = labels ∪ {environment, sopctl-project: name, managed-by: sopctl}`.
 - `cli_profile = sopctl-<name>` (FR-016).
 
 **Validation beyond the schema** (raised as doctor `input.*` checks, not load errors, so the
-user sees every problem at once): `awake_nodes ≥ min_job_nodes` unless `auto_resume`;
-`production ⇒ iam_merge_request_url`; `o11y ⇒ soperator-telemetry profile exists`; a
-`data_submount.existing_id` is never used as the jail.
+user sees every problem at once):
+
+| Rule | Check |
+|---|---|
+| `awake_nodes ≤ nodes` | `input.awake_nodes` |
+| `awake_nodes ≥ min_job_nodes` unless `auto_resume` | `input.awake_nodes` |
+| `production ⇒ iam_merge_request_url` | `input.production` |
+| `o11y ⇒ soperator-telemetry profile exists` | `input.o11y` |
+| a `data_submount.existing_id` is never used as the jail | `input.jail_existing` |
+| `shared_root` lies under the data submount's mount path (`/data`) | `input.shared_root` |
 
 ## StorageLocation
 
@@ -113,6 +123,25 @@ created_by_sopctl_version}`.
   and names the recorded owner (FR-008, US2 AS5, SC-008).
 - Never rewritten. Moving a project to a new state location means a new marker there.
 
+## ProjectClaim
+
+`s3://tfstate-slurm-k8s-<md5(tenant_id-project_id)>/sopctl/project-claim.json` (Nebius
+provider): `{name, environment, tenant_id, project_id, state_url, created_at,
+created_by_sopctl_version}`. The location depends only on the Nebius tenant and project, so
+every workspace that targets a Nebius project finds the same claim, wherever its own state
+lives (FR-008b, Constitution VII).
+
+- Written by `up` stage `bootstrap`, after the bootstrap summary is confirmed, with a
+  conditional put (`If-None-Match: *`). The bucket is the recipe's default state bucket;
+  bootstrap creates it (versioned, labelled) when missing, even if the project keeps its state
+  on AWS.
+- Checked with the OwnershipMarker before any command that reads or writes remote state. A
+  claim naming a different identity refuses with exit 3 and names the recorded owner. An
+  unchanged copy (same identity) passes.
+- Deleted by `down` stage `release-claim` only when a successful destroy leaves the project's
+  state empty, so the Nebius project can then host a different sopctl project. It is kept
+  after a failed destroy and while protected filesystems remain in state (research R9).
+
 ## Recipe and GeneratedOverride
 
 **Recipe** (read-only, in the image): `{version: "5.1.0", subversion: 1, source_repo,
@@ -152,23 +181,37 @@ Secrets and per-run identifiers (`aws_*`, tenant/project/subnet, o11y IDs) are p
 |---|---|
 | `operation` | `up` or `down` |
 | `attempt_id` | uuid |
-| `stages[]` | `{name, status, inputs_hash, started_at, finished_at, error?}` |
-| `plan_file` | path to the saved plan (up) |
+| `stages[]` | `{name, status, inputs_hash, started_at, finished_at, error?, note?}`; `note` records e.g. `doctor checks skipped by --skip-doctor` |
+| `plan_file` | path to the saved plan (up; for down, the targeted destroy plan) |
 | `log_file` | path under `.sopctl/logs/` |
 
 **Stage states**:
 
 ```text
 pending ──start──▶ running ──ok──▶ done
+   │                 │
+   └──--skip-doctor (doctor), or state not empty (release-claim)──▶ skipped
                      │
                      ├──error / interrupt──▶ failed ──re-run──▶ running
                      └──(apply interrupted)──▶ failed; resume re-enters at `plan`
 done ──inputs_hash changed──▶ pending (stage and all after it)
 ```
 
-Stage order for `up`: `identity → bootstrap → render → init → plan → confirm → apply →
-marker → post`. For `down`: `identity → render → init → plan-destroy → confirm →
-destroy → cleanup-keys`.
+The `doctor` stage is the exception to resume: it always re-runs on every `up` (it checks the
+live environment, not local inputs). Any `fail` leaves it `failed` and stops `up` before
+`bootstrap`.
+
+Stage order for `up`: `identity → doctor → bootstrap → render → init → plan → confirm →
+apply → marker → post`. For `down`: `identity → render → init → plan-destroy → confirm →
+destroy → cleanup-keys → release-claim`. `plan-destroy` saves a targeted destroy plan that
+excludes protected filesystems, which stay in state. `release-claim` is a no-op, recorded as
+`skipped` with a note, while state is not empty.
+
+`bootstrap` previews before it mutates: it looks up the storage access key, the Nebius state
+bucket and the ProjectClaim, shows `create`/`reuse`/`rotate` per item, and asks `y/N` (or
+takes `--yes`) when it will create the bucket or the claim. Rotating only the short-lived
+access key is shown but not prompted. It never creates the service account or its `editors`
+membership (FR-021a); those come from `auth`.
 
 ## SecretRef
 
@@ -204,6 +247,7 @@ Source: any YAML file under a mounted path. Contract: [contracts/job-file.md](./
 
 | Field | Type | Rules |
 |---|---|---|
+| `version` | const | `1` for this feature; required |
 | `name` | slug | used in run ID and Slurm job name |
 | `template` | enum | `torchrun`, `raw-sbatch` |
 | `code` | path | relative to the job file; must be inside a git work tree |
@@ -272,8 +316,15 @@ Schema: [contracts/run-record.schema.json](./contracts/run-record.schema.json).
 | Outputs | `logs.path` (cluster), `artifacts.url`, `checkpoints.url`, `tracker.kind`, `tracker.link` (nullable, with `tracker.note`) |
 | Cluster | `cluster.state_url`, `cluster.terraform_workspace`, `cluster.recipe_version`, `cluster.soperator_version` |
 | Data | `datasets[]`: `{name, url, source_hash, cache_hit}` |
-| Hygiene | `secrets.refs[]` (references only), `secrets.cleanup` (`removed` / `pending` / `unconfirmed`) |
-| Status | `status` (below), `finalized_at` |
+| Hygiene | `secrets.refs[]` (references only), `secrets.cleanup` |
+| Status | `status`, `finalized_at` |
+
+**Constrained fields** (the same enums as `contracts/run-record.schema.json`):
+
+| Field | Rules |
+|---|---|
+| `status` | enum `submitting`, `failed_to_submit`, `submitted`, `running`, `completed`, `failed`, `cancelled`, `timeout`, `node_fail`; transitions below |
+| `secrets.cleanup` | enum `not_applicable` (no secrets file was written), `pending` (run not finished), `removed`, `unconfirmed` (removal could not be confirmed; retried by the next `status` or `run`) |
 
 **Run states**:
 
@@ -289,3 +340,8 @@ validated ──upload+stage──▶ submitting ──sbatch ok──▶ submit
   `finalized_at`; only finalized records carry `slurm.elapsed_s` and `slurm.gpu_hours`.
 - If the login node is unreachable, the record is left unchanged and the command exits 4. A
   record never moves to a terminal state without `sacct` evidence (Edge Case).
+- Ctrl-C while following never changes the state: the job keeps running (research R14). A
+  Ctrl-C during `sbatch` is held until the record reaches `submitted`.
+- `sopctl cancel` (after confirmation) moves `submitted` or `running` to `cancelled` once
+  `sacct` reports `CANCELLED`, and removes the secrets file (`secrets.cleanup: removed`). On a
+  terminal record it changes nothing.

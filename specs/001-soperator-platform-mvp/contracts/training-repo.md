@@ -19,6 +19,10 @@ publish to users.
 7. **Keep secrets out of the repo**. Credentials arrive as environment variables named in
    `secrets:`.
 
+The job runs as the cluster's shared user (`root` in this feature, FR-033f). Anyone with the
+project's SSH key can read its run directory, staged data and secrets file; see
+`docs/access-model.md`.
+
 ## The environment sopctl provides
 
 | Variable | Meaning |
@@ -43,3 +47,6 @@ publish to users.
 - **Write checkpoints atomically** (to a temporary name, then rename), so a background sync
   never uploads a half-written checkpoint.
 - **Exit non-zero on failure**, so `sacct` reports `FAILED`.
+- **Tolerate SIGTERM** from `sopctl cancel` or the time limit: the `EXIT`/`TERM` trap still
+  runs the final checkpoint sync and removes the secrets file, so a checkpoint written
+  atomically before the signal is kept.
