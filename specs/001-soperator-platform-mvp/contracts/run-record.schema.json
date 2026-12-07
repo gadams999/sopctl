@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sopctl.dev/schemas/run-record/v1.json",
+  "title": "sopctl run record",
+  "description": "What ran, with what, on which cluster, and how it went (FR-032). Holds secret references only, never values (FR-033a, FR-035).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "run_id", "job_name", "project", "created_at", "sopctl_version", "status", "template", "job_resolved", "rendered_script", "code", "image", "slurm", "logs", "artifacts", "tracker", "cluster", "datasets", "secrets"],
+  "properties": {
+    "schema": {"const": "sopctl.run-record/v1"},
+    "run_id": {"type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[a-z][a-z0-9-]*-[0-9a-f]{4}$"},
+    "job_name": {"type": "string"},
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "environment", "tenant_id", "project_id"],
+      "properties": {
+        "name": {"type": "string"},
+        "environment": {"enum": ["dev", "staging", "prod"]},
+        "tenant_id": {"type": "string"},
+        "project_id": {"type": "string"}
+      }
+    },
+    "created_at": {"type": "string", "format": "date-time"},
+    "finalized_at": {"type": ["string", "null"], "format": "date-time"},
+    "sopctl_version": {"type": "string"},
+    "status": {"enum": ["submitting", "failed_to_submit", "submitted", "running", "completed", "failed", "cancelled", "timeout", "node_fail"]},
+    "template": {"enum": ["torchrun", "raw-sbatch"]},
+    "job_resolved": {"type": "object", "description": "Job file with defaults applied; secrets as references only."},
+    "rendered_script": {"type": "string"},
+    "code": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit", "dirty", "subdir", "archive_url", "archive_sha256"],
+      "properties": {
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "dirty": {"type": "boolean"},
+        "subdir": {"type": "string"},
+        "archive_url": {"type": "string", "pattern": "^s3://"},
+        "archive_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "digest"],
+      "properties": {
+        "ref": {"type": "string"},
+        "digest": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+        "note": {"type": ["string", "null"]}
+      }
+    },
+    "slurm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["job_id", "partition", "state"],
+      "properties": {
+        "job_id": {"type": ["integer", "null"]},
+        "partition": {"type": "string"},
+        "state": {"type": ["string", "null"], "description": "Raw Slurm state, e.g. COMPLETED, NODE_FAIL."},
+        "exit_code": {"type": ["string", "null"], "description": "Slurm ExitCode, e.g. 0:0."},
+        "elapsed_s": {"type": ["integer", "null"], "minimum": 0},
+        "nodes": {"type": "array", "items": {"type": "string"}},
+        "gpu_hours": {"type": ["number", "null"], "minimum": 0},
+        "start_estimate": {"type": ["string", "null"]}
+      }
+    },
+    "logs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {"path": {"type": "string"}}
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "checkpoints_url"],
+      "properties": {
+        "url": {"type": "string", "pattern": "^s3://"},
+        "checkpoints_url": {"type": "string", "pattern": "^s3://"}
+      }
+    },
+    "tracker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "link"],
+      "properties": {
+        "kind": {"type": ["string", "null"]},
+        "link": {"type": ["string", "null"]},
+        "note": {"type": ["string", "null"]}
+      }
+    },
+    "cluster": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state_url", "terraform_workspace", "recipe_version", "soperator_version"],
+      "properties": {
+        "state_url": {"type": "string", "pattern": "^s3://"},
+        "terraform_workspace": {"type": "string"},
+        "recipe_version": {"type": "string"},
+        "soperator_version": {"type": "string"}
+      }
+    },
+    "datasets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "url", "source_hash", "cache_hit"],
+        "properties": {
+          "name": {"type": "string"},
+          "url": {"type": "string", "pattern": "^s3://"},
+          "source_hash": {"type": "string"},
+          "cache_hit": {"type": "boolean"}
+        }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["refs", "cleanup"],
+      "properties": {
+        "refs": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]*:.+$"}},
+        "cleanup": {"enum": ["not_applicable", "pending", "removed", "unconfirmed"]}
+      }
+    }
+  }
+}
