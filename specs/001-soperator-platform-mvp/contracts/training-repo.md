@@ -42,6 +42,8 @@ project's SSH key can read its run directory, staged data and secrets file; see
 - **Report its tracker link** by writing `$SOPCTL_RUN_DIR/tracker.json` from rank 0:
   `{"kind": "mlflow", "link": "https://…/#/experiments/3/runs/abc"}`. sopctl copies it into
   the run record. If the file is missing, the record shows `tracker.link: null` with a note.
+- **Keep training when the tracker is unreachable**: if tracker setup or logging fails, log a
+  warning to stdout, continue with metrics in the logs only, and write no `tracker.json`.
 - **Log loss to stdout** at a steady interval, so `sopctl logs` shows progress when no tracker
   is configured.
 - **Write checkpoints atomically** (to a temporary name, then rename), so a background sync

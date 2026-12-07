@@ -684,9 +684,10 @@ reading `nebius/nebius-solutions-library` at commit `02854da7` (`soperator/VERSI
 - **Unit**: override generation, plan-JSON classification (destructive set, no-change, label
   report), stage resume logic, identity and ownership decisions, job validation, template
   rendering, secret resolution, and the redactor. Also: `up` stops at the `doctor` stage on
-  any `fail` and creates nothing; `--skip-doctor` is recorded; bootstrap-creatable checks
-  warn on a fresh project; bootstrap makes no mutating call before its confirmation, makes
-  none on a re-run, and never creates an AWS bucket, a service account or a group
+  any `fail` and creates no bucket, claim or Terraform resource (only short-lived
+  access-key creates and deletes); `--skip-doctor` is recorded; bootstrap-creatable checks
+  warn on a fresh project; bootstrap creates no bucket and writes no claim before its
+  confirmation, makes no mutating call on a re-run other than a due key rotation, and never creates an AWS bucket, a service account or a group
   membership; a project claim with another identity refuses; `state unlock` runs
   `force-unlock` only after the typed project name; `down` warns about an unprotected
   Terraform-created jail, excludes protected filesystems from its targeted destroy plan, and

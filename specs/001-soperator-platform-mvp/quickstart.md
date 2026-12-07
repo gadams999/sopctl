@@ -122,7 +122,8 @@ grep -i "doctor checks skipped" .sopctl/logs/up-*.log
 ```
 
 **Expect**: the first `up` exits 1 before `bootstrap`, shows the failing check's reason and
-fix, and creates nothing. The second warns that doctor was skipped, reaches the plan summary,
+fix, and creates no bucket, claim or cluster resource (a short-lived access key may have
+been issued; doctor's probe key is deleted). The second warns that doctor was skipped, reaches the plan summary,
 and its saved log and `.sopctl/stages/up.json` record the bypass. Remove the seed afterwards.
 On a fresh project with no state bucket yet, `up`'s doctor stage reports the bucket as `warn`
 ("up will create it"), not `fail`. With the service account removed from `editors`,
