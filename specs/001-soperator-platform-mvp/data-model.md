@@ -139,7 +139,7 @@ lives (FR-008b, Constitution VII).
   claim naming a different identity refuses with exit 3 and names the recorded owner. An
   unchanged copy (same identity) passes.
 - Deleted by `down` stage `release-claim` only when a successful destroy leaves the project's
-  state empty, so the Nebius project can then host a different sopctl project. It is kept
+  state empty (no managed resources; leftover `data.*` data sources are ignored), so the Nebius project can then host a different sopctl project. It is kept
   after a failed destroy and while protected filesystems remain in state (research R9).
 
 ## Recipe and GeneratedOverride
@@ -204,7 +204,8 @@ live environment, not local inputs). Any `fail` leaves it `failed` and stops `up
 Stage order for `up`: `identity → doctor → bootstrap → render → init → plan → confirm →
 apply → marker → post`. For `down`: `identity → render → init → plan-destroy → confirm →
 destroy → cleanup-keys → release-claim`. `plan-destroy` saves a targeted destroy plan that
-excludes protected filesystems, which stay in state. `release-claim` is a no-op, recorded as
+excludes protected filesystems, which stay in state; with none to keep, it saves a plain
+`plan -destroy` with no `-target`. `release-claim` is a no-op, recorded as
 `skipped` with a note, while state is not empty.
 
 `bootstrap` previews before it mutates: it looks up the storage access key, the Nebius state

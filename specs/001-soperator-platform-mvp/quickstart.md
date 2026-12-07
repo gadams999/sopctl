@@ -139,7 +139,8 @@ sopctl up                   # "no changes"; nothing applied; exit 0
 
 **Expect**: on the first `up`, the bootstrap summary appears before anything is created. It
 shows the access key, the state bucket and the project claim as `create`/`reuse`/`rotate`
-and asks `y/N`; answering N exits 3 with nothing created. Later `up`s show the summary
+and asks `y/N`; answering N exits 3 with no bucket and no claim created (a short-lived
+access key may have been issued; it is a runtime credential and is not prompted). Later `up`s show the summary
 without a prompt unless the bucket or claim is missing. The plan summary shows add/change/destroy counts, `2 × gpu-<platform>`, out-of-band
 mutations (key, bucket) and unlabelled resources. Output is streamed and saved under
 `.sopctl/logs/`. The ownership marker exists at `<state url>/sopctl-owner.json` and the

@@ -359,7 +359,9 @@ reading `nebius/nebius-solutions-library` at commit `02854da7` (`soperator/VERSI
      shows `create`, `reuse` or `rotate`, then asks `y/N` (or takes `--yes`; no TTY and no
      `--yes` exits 3) when it will create the bucket or the claim. Issuing or rotating the
      access key alone is shown but not prompted: it is a runtime credential, like doctor's
-     probe key. With `--json` the summary is a `confirm_required` event. Idempotent: a re-run
+     probe key. So the only mutating calls before the bootstrap confirmation are short-lived
+     access-key creates and deletes (in `identity`, `doctor` and `bootstrap`); no bucket and
+     no claim is created before it. With `--json` the summary is a `confirm_required` event. Idempotent: a re-run
      with everything present makes no mutating call other than a due key rotation. It never
      creates the service account or its `editors` membership. Only `auth` does that, behind
      its own preview (R5), and doctor's `iam.sa_editors` fails first if they are missing.
@@ -392,8 +394,12 @@ reading `nebius/nebius-solutions-library` at commit `02854da7` (`soperator/VERSI
   project's state, so they remain managed by Terraform (Constitution II), and a later `up`
   plans everything else around them and reuses them. `terraform state rm` was rejected:
   it would leave unmanaged resources behind and make a later `up` create new filesystems.
+  - **No protected filesystems** (`kept` is empty, e.g. after protection was turned off):
+    `plan-destroy` saves a plain `terraform plan -destroy` with no `-target`, so Terraform
+    also clears data sources from state.
   - **Successful destroy**: every targeted resource is destroyed. `release-claim` then runs
-    only when `terraform state list` is empty. While protected filesystems remain, the
+    only when state holds no managed resources: `terraform state list` with `data.*`
+    addresses (data sources, which a targeted destroy can leave behind) ignored. While protected filesystems remain, the
     project still owns resources in the Nebius project, so the claim stays (FR-008b) and the
     summary says so.
   - **Deleting a protected filesystem**: set its `forbid_deletion` to `false` through
