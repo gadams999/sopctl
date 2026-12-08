@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 #
-# sopctl image — stages: base → runtime → dev.
-# The tools and recipe stages are added in US1 (T024, T025).
+# sopctl image — stages: base → tools → runtime → dev.
+# The tools stage is added in T024; the recipe stage arrives in T025, and
+# T027 wires the tools, recipe and mirror into the runtime stage.
 #
 # Nothing is installed into the system Python (research R2, R3): no pip,
 # no --break-system-packages. All Python dependencies live in the uv-managed
@@ -50,6 +51,87 @@ ENV HOME=/home/sopctl \
     UV_PROJECT_ENVIRONMENT=/opt/sopctl/venv
 USER sopctl
 WORKDIR /home/sopctl
+
+# ---------------------------------------------------------------------------
+# tools: every remaining tool from image/tools.lock, for TARGETARCH.
+#
+# uv and python3.14 are already pinned in the base stage (T005); this stage
+# installs the rest — the pinned Ubuntu packages plus terraform, kubectl,
+# the nebius CLI, rclone, the AWS CLI v2 and crane. Every download is checked
+# against its per-arch SHA-256 from the lock; any mismatch fails the build
+# (research R3). The runtime stage is built on top of this one (T027).
+# ---------------------------------------------------------------------------
+FROM base AS tools
+
+USER root
+
+# BuildKit fills this in from --platform; the dpkg fallback keeps the stage
+# usable on builders that do not set it. The lock holds both arches (T022).
+ARG TARGETARCH
+
+COPY image/tools.lock /tmp/tools.lock
+RUN set -eu; \
+    . /tmp/tools.lock; \
+    rm -f /tmp/tools.lock; \
+    arch="${TARGETARCH:-}"; \
+    if [ -z "$arch" ]; then arch="$(dpkg --print-architecture)"; fi; \
+    case "$arch" in \
+        amd64|arm64) ;; \
+        *) echo "unsupported TARGETARCH: $arch" >&2; exit 1 ;; \
+    esac; \
+    # fetch PREFIX DEST: download DEST from the lock's ${PREFIX}_URL_${arch}
+    # and verify its SHA-256 against ${PREFIX}_SHA256_${arch}. sha256sum -c
+    # exits non-zero on a mismatch, which fails the build under `set -e`.
+    fetch() { \
+        prefix="$1"; dest="$2"; \
+        eval "url=\${${prefix}_URL_${arch}}"; \
+        eval "want=\${${prefix}_SHA256_${arch}}"; \
+        curl -fsSL -o "$dest" "$url"; \
+        echo "${want}  ${dest}" | sha256sum -c -; \
+    }; \
+    # Pinned Ubuntu packages the tools and the recipe's scripts need
+    # (research R3). python3.14 came in with the base stage.
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        "bash=${BASH_VERSION}" \
+        "coreutils=${COREUTILS_VERSION}" \
+        "git=${GIT_VERSION}" \
+        "jq=${JQ_VERSION}" \
+        "openssh-client=${OPENSSH_CLIENT_VERSION}"; \
+    rm -rf /var/lib/apt/lists/*; \
+    # terraform: zip archive; unzip via the system python3.14 (no unzip pkg).
+    fetch TERRAFORM /tmp/terraform.zip; \
+    python3.14 -m zipfile -e /tmp/terraform.zip /tmp/terraform; \
+    install -m 0755 /tmp/terraform/terraform /usr/local/bin/terraform; \
+    rm -rf /tmp/terraform /tmp/terraform.zip; \
+    # kubectl and the nebius CLI: single static binaries, no archive.
+    fetch KUBECTL /usr/local/bin/kubectl; \
+    chmod 0755 /usr/local/bin/kubectl; \
+    fetch NEBIUS /usr/local/bin/nebius; \
+    chmod 0755 /usr/local/bin/nebius; \
+    # rclone: zip archive holding one versioned directory.
+    fetch RCLONE /tmp/rclone.zip; \
+    python3.14 -m zipfile -e /tmp/rclone.zip /tmp/rclone; \
+    install -m 0755 /tmp/rclone/rclone-v*/rclone /usr/local/bin/rclone; \
+    rm -rf /tmp/rclone /tmp/rclone.zip; \
+    # AWS CLI v2: the bundle's own installer lays down /usr/local/aws-cli
+    # and symlinks /usr/local/bin/aws (the zip is already verified above).
+    fetch AWSCLI /tmp/awscli.zip; \
+    python3.14 -m zipfile -e /tmp/awscli.zip /tmp/awscli; \
+    sh /tmp/awscli/aws install --no-cli-pager; \
+    rm -rf /tmp/awscli /tmp/awscli.zip; \
+    # crane: tar.gz with the binary at the top level.
+    fetch CRANE /tmp/crane.tgz; \
+    tar -xzf /tmp/crane.tgz -C /tmp crane; \
+    install -m 0755 /tmp/crane /usr/local/bin/crane; \
+    rm -f /tmp/crane /tmp/crane.tgz; \
+    # Sanity: every downloaded tool answers for its version.
+    terraform version; \
+    kubectl version --client; \
+    nebius --version; \
+    rclone version; \
+    aws --version; \
+    crane version
 
 # ---------------------------------------------------------------------------
 # runtime: the venv built from uv.lock; ENTRYPOINT is sopctl itself
