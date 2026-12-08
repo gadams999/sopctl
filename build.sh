@@ -8,10 +8,14 @@
 #
 # Container runtime: Podman is preferred; Docker works. Set SOPCTL_RUNTIME
 # to pick one explicitly.
+#
+# `image` builds for the host's own architecture only: no --platform list, no
+# emulation, and there is no `push` command. Multi-arch builds and publishing
+# belong to a later CI/CD feature (FR-002; contracts/launcher.md § Build).
 set -eu
 
 usage() {
-    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
     exit "${1:-0}"
 }
 
