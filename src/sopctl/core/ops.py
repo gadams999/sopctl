@@ -6,21 +6,51 @@ command in contracts/cli.md § Commands is one function here, taking an
 :class:`~sopctl.core.events.EventSink`, the
 :class:`~sopctl.core.events.Confirm` callback and the global flags.
 
-The bodies are stubs: each user story replaces its stubs (US1 replaces
-``version``, US2 ``auth``/``workspace reset``/``schema``, and so on). A
-stub raises :class:`~sopctl.core.errors.OperationFailed` (exit 1) until
-its story lands, so nothing half-works silently.
+The bodies are stubs until their story lands (US1's ``version`` is
+implemented; US2 replaces ``auth``/``workspace reset``/``schema``, and so
+on). A stub raises :class:`~sopctl.core.errors.OperationFailed` (exit 1),
+so nothing half-works silently.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
+
+from pydantic import BaseModel, ValidationError
 
 from sopctl.core.errors import OperationFailed
 from sopctl.core.events import Confirm, EventSink
 from sopctl.core.workspace import Workspace
+
+VERSIONS_PATH = Path("/opt/sopctl/versions.json")
+"""The one file ``sopctl version`` reads (T027 writes it at image build).
+
+Everything ``version`` reports comes from this file — no repository checkout,
+no network, no workspace (US1 AS1). Tests point here at their fixture via
+monkeypatch (T021).
+"""
+
+
+class RecipeVersions(BaseModel):
+    """The pinned Soperator recipe as recorded in ``versions.json``."""
+
+    repo: str
+    version: str
+    subversion: int
+    commit: str
+    tarball_sha256: str | None = None
+
+
+class VersionInfo(BaseModel):
+    """What ``sopctl version`` reports: image, every pinned tool, the recipe."""
+
+    image: str
+    tools: dict[str, str]
+    recipe: RecipeVersions
 
 
 @dataclass(frozen=True)
@@ -73,9 +103,26 @@ def _stub(command: str, **_options: Any) -> Any:
 # options; each story replaces its stubs.
 
 
-def version(ctx: OpContext, **options: Any) -> Any:
-    """``sopctl version`` — image, tool, recipe versions (US1 AS1, T031)."""
-    return _stub("version", **options)
+def version(ctx: OpContext, *, versions_path: Path | None = None) -> VersionInfo:
+    """``sopctl version`` — image, tool, recipe versions (US1 AS1, T031).
+
+    Reads only ``versions.json`` (``VERSIONS_PATH``, or ``versions_path`` when
+    given): the image version, every pinned tool and the recipe version and
+    commit. No workspace discovery, no repository checkout, no network.
+    """
+    path = Path(versions_path) if versions_path is not None else VERSIONS_PATH
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except OSError:
+        raise OperationFailed(
+            f"cannot read {path}: versions.json is missing or unreadable"
+        ) from None
+    except json.JSONDecodeError as error:
+        raise OperationFailed(f"cannot parse {path}: versions.json is malformed: {error}") from None
+    try:
+        return VersionInfo.model_validate(raw)
+    except ValidationError as error:
+        raise OperationFailed(f"{path} is malformed: {error}") from error
 
 
 def auth(ctx: OpContext, **options: Any) -> Any:

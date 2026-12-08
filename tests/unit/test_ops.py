@@ -56,6 +56,9 @@ def _context(**kwargs) -> OpContext:
 
 # --- the command surface -----------------------------------------------------
 
+IMPLEMENTED = frozenset({"version"})
+"""Commands whose story has landed; they no longer raise the stub (T031)."""
+
 
 def test_every_contract_command_has_one_function() -> None:
     names = {fn.__name__ for fn in COMMANDS}
@@ -80,7 +83,11 @@ def test_every_contract_command_has_one_function() -> None:
     assert len(COMMANDS) == len(names)
 
 
-@pytest.mark.parametrize("operation", COMMANDS, ids=lambda fn: fn.__name__)
+@pytest.mark.parametrize(
+    "operation",
+    [fn for fn in COMMANDS if fn.__name__ not in IMPLEMENTED],
+    ids=lambda fn: fn.__name__,
+)
 def test_stub_raises_operation_failed_exit_1(operation) -> None:
     with pytest.raises(OperationFailed) as excinfo:
         operation(_context())

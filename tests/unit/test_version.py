@@ -5,10 +5,7 @@ from ``recipe/recipe.lock`` (research R3) — and reports the image version, eve
 tool and the pinned Soperator recipe version and commit. It needs no workspace, no
 repository checkout and no network (US1 AS1).
 
-These tests are the specification ``ops.version`` and the ``version`` command (T031) must
-satisfy. They are red against the T015 stub, so the whole module is ``xfail(strict=True)``
-until T031 lands and removes that marker; a strict marker turns a half-landed
-implementation into a loud XPASS failure rather than a silent pass.
+These tests are the specification ``ops.version`` and the ``version`` command (T031).
 """
 
 from __future__ import annotations
@@ -53,11 +50,6 @@ RECIPE_COMMIT = "02854da7c1f4e5b6a7d8e9f0a1b2c3d4e5f60718"
 RECIPE_LINE = f"recipe {RECIPE_VERSION}-{RECIPE_SUBVERSION} ({RECIPE_COMMIT[:8]})"
 
 runner = CliRunner()
-
-pytestmark = pytest.mark.xfail(
-    strict=True,
-    reason="T031 implements ops.version and src/sopctl/cli/commands/version.py",
-)
 
 
 def _fixture() -> dict:
