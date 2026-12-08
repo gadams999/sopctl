@@ -27,3 +27,6 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+# --- pi subagents ---
+# The project-package install (npm:@tintinweb/pi-subagents) is generated, not ours.
+.pi/npm/
