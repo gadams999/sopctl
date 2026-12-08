@@ -1,0 +1,26 @@
+# image/tools.lock — pinned inputs for image/Containerfile.
+#
+# Until T022 this lock holds only the base digest, the apt snapshot
+# timestamp, python3.14 and uv. T022 adds terraform, nebius, kubectl,
+# rclone, AWS CLI v2, crane and the pinned Ubuntu packages.
+# Update the base digest, snapshot timestamp and tool pins together,
+# as one change (research R3).
+
+# --- base image ---------------------------------------------------------
+# Multi-arch index digest of ubuntu:26.04, built 2026-11-23 (research R3).
+BASE_DIGEST=sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+
+# --- apt snapshot -------------------------------------------------------
+# Fixed timestamp on snapshot.ubuntu.com; packages install from here so the
+# pinned versions stay installable after the archive moves on.
+# TODO(T022): confirm the timestamp together with the base digest.
+APT_SNAPSHOT=20261123T000000Z
+
+# --- python3.14 (Ubuntu package) -----------------------------------------
+# TODO(T022): pin the exact apt version from the snapshot above.
+PYTHON314_VERSION=3.14.*
+
+# --- uv (downloaded static release) --------------------------------------
+UV_VERSION=0.13.10
+UV_SHA256_amd64=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+UV_SHA256_arm64=14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2

@@ -1,0 +1,80 @@
+# syntax=docker/dockerfile:1
+#
+# sopctl image — stages: base → runtime → dev.
+# The tools and recipe stages are added in US1 (T024, T025).
+#
+# Nothing is installed into the system Python (research R2, R3): no pip,
+# no --break-system-packages. All Python dependencies live in the uv-managed
+# virtualenv at /opt/sopctl/venv, created from the system python3.14.
+
+ARG BASE_IMAGE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+
+# ---------------------------------------------------------------------------
+# base: Ubuntu 26.04 by digest, apt from the fixed snapshot, python3.14, uv
+# ---------------------------------------------------------------------------
+FROM ${BASE_IMAGE} AS base
+
+COPY image/tools.lock /tmp/tools.lock
+RUN . /tmp/tools.lock && rm -f /tmp/tools.lock && \
+    set -eux; \
+    # apt at the pinned snapshot; the pinned versions stay installable.
+    sed -i "s|http://archive.ubuntu.com/ubuntu|http://snapshot.ubuntu.com/ubuntu ${APT_SNAPSHOT}|" \
+        /etc/apt/sources.list.d/ubuntu.sources; \
+    sed -i "s|http://security.ubuntu.com/ubuntu|http://snapshot.ubuntu.com/ubuntu ${APT_SNAPSHOT}|" \
+        /etc/apt/sources.list.d/ubuntu.sources; \
+    apt-get update; \
+    # python3.14 at its pinned version; deliberately NOT python3-pip.
+    apt-get install -y --no-install-recommends \
+        "python3.14=${PYTHON314_VERSION}" \
+        ca-certificates \
+        curl; \
+    rm -rf /var/lib/apt/lists/*; \
+    # uv at its pinned version, SHA-256 checked, per architecture.
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+        amd64) uv_arch=x86_64-unknown-linux-gnu; want="$UV_SHA256_amd64" ;; \
+        arm64) uv_arch=aarch64-unknown-linux-gnu; want="$UV_SHA256_arm64" ;; \
+        *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/uv.tgz \
+        "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${uv_arch}.tar.gz"; \
+    echo "${want}  /tmp/uv.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/uv.tgz -C /tmp; \
+    install -m 0755 "/tmp/uv-${uv_arch}/uv" /usr/local/bin/uv; \
+    rm -rf /tmp/uv.tgz "/tmp/uv-${uv_arch}"
+
+# Non-root user; HOME is the sopctl-home volume mount point at run time.
+RUN useradd --create-home --shell /bin/bash --uid 1000 sopctl
+ENV HOME=/home/sopctl \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/opt/sopctl/venv
+USER sopctl
+WORKDIR /home/sopctl
+
+# ---------------------------------------------------------------------------
+# runtime: the venv built from uv.lock; ENTRYPOINT is sopctl itself
+# ---------------------------------------------------------------------------
+FROM base AS runtime
+
+COPY --chown=sopctl:sopctl pyproject.toml uv.lock README.md ./
+COPY --chown=sopctl:sopctl src/ src/
+RUN mkdir -p /opt/sopctl/venv && \
+    uv sync --frozen --no-dev --python /usr/bin/python3.14
+ENV PATH=/opt/sopctl/venv/bin:$PATH
+ENTRYPOINT ["sopctl"]
+
+# ---------------------------------------------------------------------------
+# dev: the same venv plus dev dependencies; repo mounted at /src for tests
+# ---------------------------------------------------------------------------
+FROM runtime AS dev
+
+USER root
+RUN mkdir -p /src && chown sopctl:sopctl /src
+USER sopctl
+WORKDIR /src
+COPY --chown=sopctl:sopctl pyproject.toml uv.lock README.md ./
+COPY --chown=sopctl:sopctl src/ src/
+RUN uv sync --frozen --python /usr/bin/python3.14 && \
+    uv pip install --no-deps -e .
+
+CMD ["pytest", "-m", "not live"]
