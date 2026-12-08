@@ -23,7 +23,8 @@ export const meta = {
 //      guards) is speckit-seq's, unchanged in spirit.
 //
 // The caller merges: for each `branches` entry in order, `git merge --no-ff <branch>`, run the
-// gate on the merged tree, push once. A merge conflict means the [P] marking was wrong.
+// gate on the merged tree, push once. A conflict on adjacent tasks.md tick lines is expected
+// and benign — keep both ticks. A conflict on code files means the [P] marking was wrong.
 
 const DEFAULT_TEST = 'uv run ruff check . && uv run ruff format --check --exclude .specify . && uv run pytest -q -m "not live"'
 const MODEL = 'strata/qwen4-35b-a3b-ud-q8_k_xl'
@@ -264,8 +265,9 @@ return {
   attempted: results.length,
   branches: Object.fromEntries(mergeable.map(r => [r.id, r.branch])),
   // Merge in this order (file order in tasks.md), then run the gate on the merged tree and push
-  // once. --no-ff keeps each task's commits identifiable. A conflict means the [P] marking was
-  // wrong for these two tasks: resolve by hand, do not force.
+  // once. --no-ff keeps each task's commits identifiable. A conflict on adjacent tasks.md tick
+  // lines is expected and benign: keep both ticks. A conflict on code files means the [P] marking
+  // was wrong for these two tasks: resolve by hand, do not force.
   merge_hint: mergeable.length > 0
     ? `cd ${repoRoot} && for b in ${mergeable.map(r => `'${r.branch}'`).join(' ')}; do ` +
       `git merge --no-ff "$b" -m "merge: speckit-par $b"; done && ${test} && git push`
