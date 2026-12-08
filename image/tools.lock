@@ -1,26 +1,103 @@
-# image/tools.lock — pinned inputs for image/Containerfile.
+# image/tools.lock — pinned inputs for image/Containerfile (research R3).
 #
-# Until T022 this lock holds only the base digest, the apt snapshot
-# timestamp, python3.14 and uv. T022 adds terraform, nebius, kubectl,
-# rclone, AWS CLI v2, crane and the pinned Ubuntu packages.
-# Update the base digest, snapshot timestamp and tool pins together,
-# as one change (research R3).
+# This file is a POSIX shell fragment: the Containerfile sources it
+# (`. /tmp/tools.lock`) and reads these variables. Keep every line a plain
+# `NAME=value` assignment with no command substitution, so sourcing it under
+# `set -eu` cannot execute anything.
+#
+# Three rules, from research R3:
+#   1. every downloaded tool is pinned by exact version, with a download URL
+#      and a SHA-256 for each architecture (amd64, arm64);
+#   2. every Ubuntu package is pinned by the exact apt version present in the
+#      snapshot named by APT_SNAPSHOT below;
+#   3. BASE_DIGEST, APT_SNAPSHOT and the package pins move together, as one
+#      change — a package version that is not in that snapshot cannot install.
+#
+# All values below were resolved against the live upstreams on 2026-12-08.
+# Where a vendor publishes no checksum, the SHA-256 was computed from the
+# pinned URL and is recorded as such; the build still fails on any mismatch.
 
-# --- base image ---------------------------------------------------------
-# Multi-arch index digest of ubuntu:26.04, built 2026-11-23 (research R3).
+# --- base image -----------------------------------------------------------
+# Multi-arch index digest of ubuntu:26.04 (built 2026-11-23, research R3).
+# Checked against the registry manifest list for the `26.04` tag.
 BASE_DIGEST=sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
-# --- apt snapshot -------------------------------------------------------
+# --- apt snapshot ---------------------------------------------------------
 # Fixed timestamp on snapshot.ubuntu.com; packages install from here so the
-# pinned versions stay installable after the archive moves on.
-# TODO(T022): confirm the timestamp together with the base digest.
+# pinned versions stay installable after the archive moves on. Same day as the
+# base image build. Ubuntu 26.04 is suite `resolute`; the pins below are the
+# versions of those packages in `resolute`, `resolute-updates` and
+# `resolute-security` at this timestamp, identical on amd64 and arm64.
 APT_SNAPSHOT=20261123T000000Z
+APT_SUITE=resolute
 
-# --- python3.14 (Ubuntu package) -----------------------------------------
-# TODO(T022): pin the exact apt version from the snapshot above.
-PYTHON314_VERSION=3.14.*
+# --- Ubuntu packages ------------------------------------------------------
+# Installed with `apt-get install name=<version>`; the epoch in `1:` is part of
+# the version string and must be quoted by the caller.
+BASH_VERSION=5.3-2ubuntu1
+COREUTILS_VERSION=9.5-1ubuntu2+0.0.0~ubuntu25
+GIT_VERSION=1:2.53.0-1ubuntu1.1
+JQ_VERSION=1.8.1-4ubuntu2
+OPENSSH_CLIENT_VERSION=1:10.2p1-2ubuntu3.8
+PYTHON314_VERSION=3.14.4-1ubuntu0.2
 
-# --- uv (downloaded static release) --------------------------------------
+# --- uv (static release, astral-sh/uv) ------------------------------------
 UV_VERSION=0.13.10
+UV_URL_amd64=https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-unknown-linux-gnu.tar.gz
 UV_SHA256_amd64=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+UV_URL_arm64=https://github.com/astral-sh/uv/releases/download/0.13.10/uv-aarch64-unknown-linux-gnu.tar.gz
 UV_SHA256_arm64=14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2
+
+# --- terraform (≥ 1.12 for the recipe's required_version; latest 1.x) ------
+# Checksums from terraform_1.17.3_SHA256SUMS.
+TERRAFORM_VERSION=1.17.3
+TERRAFORM_URL_amd64=https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_amd64.zip
+TERRAFORM_SHA256_amd64=c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
+TERRAFORM_URL_arm64=https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_linux_arm64.zip
+TERRAFORM_SHA256_arm64=f776c79bfd8ab9c2ddef36a2a2c27b8b44f9cd0ab56f7e6ce1e39e5884a985db
+
+# --- kubectl (within one minor of the recipe's kubernetes_version 1.36) ----
+# Checksums from the per-arch kubectl.sha256 files published beside each binary.
+KUBECTL_VERSION=1.36.7
+KUBECTL_URL_amd64=https://dl.k8s.io/release/v1.36.7/bin/linux/amd64/kubectl
+KUBECTL_SHA256_amd64=b08f96b43904747897fe569b3c51056b00ddfc67847f6db1bf9fe0c9583a2d26
+KUBECTL_URL_arm64=https://dl.k8s.io/release/v1.36.7/bin/linux/arm64/kubectl
+KUBECTL_SHA256_arm64=4e83edb4cc75beae9dc7cfb42be71899d5397a7b6a2384fbe1ae163d4f544aaf
+
+# --- nebius CLI -----------------------------------------------------------
+# A single static binary per architecture, no archive. The path uses `x86_64`
+# for amd64 and `arm64`, matching artifacts.nebius.cloud's own install.sh; the
+# vendor publishes no checksum, so these were computed from the URLs below.
+NEBIUS_VERSION=0.12.316
+NEBIUS_URL_amd64=https://artifacts.nebius.cloud/cli/release/0.12.316/linux/x86_64/nebius
+NEBIUS_SHA256_amd64=47785e296f8451bd12fb7ad9bea92734bc2c93df85fa201a0d3406f33f778867
+NEBIUS_URL_arm64=https://artifacts.nebius.cloud/cli/release/0.12.316/linux/arm64/nebius
+NEBIUS_SHA256_arm64=467e770a81e5a414791f14f49968dcbe6476fc217e7c01c960e518c635fa8334
+
+# --- rclone (in-cluster data staging and checkpoint sync, R13) ------------
+# Checksums computed from these URLs; rclone publishes MD5SUMS beside them and
+# both archives matched it on 2026-12-08.
+RCLONE_VERSION=1.76.0
+RCLONE_URL_amd64=https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-linux-amd64.zip
+RCLONE_SHA256_amd64=b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7
+RCLONE_URL_arm64=https://downloads.rclone.org/v1.76.0/rclone-v1.76.0-linux-arm64.zip
+RCLONE_SHA256_arm64=ee169016675e23a69d77240565133ff7dbc9b33d16fa8f7053d4af39f1eaeb78
+
+# --- AWS CLI v2 ------------------------------------------------------------
+# The vendor publishes no checksum for these URLs, so the SHA-256 values were
+# computed from them on 2026-12-08; the version is the aws-cli release tag the
+# bundle was cut from.
+AWSCLI_VERSION=2.43.4
+AWSCLI_URL_amd64=https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+AWSCLI_SHA256_amd64=a654850d234fcb8ed2aecd6a659e0304655e91f3a6a2767fdf714a2406ffd0d0
+AWSCLI_URL_arm64=https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip
+AWSCLI_SHA256_arm64=36d5592b1232af449a4e72c971b3e9bff0b508085d1e8216254b0652c35f1e76
+
+# --- crane (go-containerregistry; resolves the training image digest, R15) -
+# Checksums from the release's checksums.txt. The archive holds the `crane`
+# binary at its top level.
+CRANE_VERSION=0.22.1
+CRANE_URL_amd64=https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz
+CRANE_SHA256_amd64=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+CRANE_URL_arm64=https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_arm64.tar.gz
+CRANE_SHA256_arm64=898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110
