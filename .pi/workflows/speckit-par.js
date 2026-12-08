@@ -226,9 +226,12 @@ const briefFor = id =>
   `FEATURE_DIR=${relFeature} (relative to the repo root — your cwd is your own git worktree)\n` +
   `TASK_ID=${id}\nNOTES_FILE=/tmp/speckit-par-${id}.notes.md\n` +
   `Your task line: grep -n '^- \\[ \\] ${id}\\b' "${relFeature}/tasks.md"\n\n` +
-  `This is a PARALLEL run: you are alone in your worktree on your own branch. Commit your work ` +
-  `(Conventional Commit) but do NOT push — the caller merges your branch. Report your branch name ` +
-  `from \`git branch --show-current\` as "branch". Everything else in your instructions stands.\n\n` +
+  `This is a PARALLEL run: you are alone in your worktree. Worktrees may start on a DETACHED ` +
+  `HEAD: if \`git branch --show-current\` prints nothing, run \`git switch -c task/<id>-<slug>\` ` +
+  `BEFORE committing — a commit on a detached HEAD is unmergeable and the caller cannot find it. ` +
+  `Commit your work (Conventional Commit) but do NOT push — the caller merges your branch. Report ` +
+  `the branch name from \`git branch --show-current\` (non-empty, verified after committing) as ` +
+  `"branch". Everything else in your instructions stands.\n\n` +
   `Report through the structured output tool. Never end a turn with only thinking: the last thing ` +
   `you do must be that report.`
 
