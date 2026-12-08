@@ -79,7 +79,7 @@ Structure). All tests run through `./build.sh test` inside the image's `dev` sta
 ### Tests for User Story 1
 
 - [ ] T020 [P] [US1] Write `tests/integration/test_launcher.py`: run `launcher/sopctl` with fake `podman` and `docker` on `PATH` that print their argv, and assert the workspace walk-up and read-write mount, the read-only cwd mount outside the workspace, the read-only SSH key at `/run/sopctl/ssh/id`, `/secrets`, the `sopctl-home` volume, `--env NAME` with no values, `--init`, `-t` only with a TTY, Podman `--userns=keep-id` versus Docker `--user`, no socket mount and no `--privileged`, and exit-code passthrough (FR-004); and run `launcher/install.sh` with a fake `podman`/`docker` and a fake `build.sh` in a temp clone: it refuses outside a clone, calls `./build.sh image`, writes the shim with `localhost/sopctl:<version>` to a temp `~/.local/bin`, warns when that is not on `PATH`, exits non-zero with a hint when no runtime or no `git` is found, and never calls `sudo` (FR-003)
-- [ ] T021 [P] [US1] Write `tests/unit/test_version.py`: `version` reports every tool in a fixture `versions.json` and the recipe version and commit, works without a workspace, and has a `--json` form
+- [X] T021 [P] [US1] Write `tests/unit/test_version.py`: `version` reports every tool in a fixture `versions.json` and the recipe version and commit, works without a workspace, and has a `--json` form
 
 ### Implementation for User Story 1
 
