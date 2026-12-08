@@ -1,0 +1,8 @@
+{
+  "workflowsEnabled": true,
+  "maxSubagentDepth": 1,
+  "maxConcurrent": 2,
+  "maxConcurrentForeground": 2,
+  "backgroundByDefault": false,
+  "fallbackSubagent": "none"
+}
