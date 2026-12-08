@@ -52,6 +52,10 @@ select = [
     "SIM", # flake8-simplify
 ]
 
+[tool.ruff.lint.per-file-ignores]
+# Typer declares options as default values: `param: T = typer.Option(...)`.
+"src/sopctl/cli/**/*.py" = ["B008"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
