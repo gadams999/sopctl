@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 #
-# sopctl image — stages: base → tools → runtime → dev.
-# The tools stage is added in T024; the recipe stage arrives in T025, and
-# T027 wires the tools, recipe and mirror into the runtime stage.
+# sopctl image — stages: base → tools → recipe → runtime → dev.
+# The tools and recipe stages are in place (T024, T025); T027 wires the tools,
+# recipe and provider mirror into the runtime stage.
 #
 # Nothing is installed into the system Python (research R2, R3): no pip,
 # no --break-system-packages. All Python dependencies live in the uv-managed
@@ -132,6 +132,59 @@ RUN set -eu; \
     rclone version; \
     aws --version; \
     crane version
+
+# ---------------------------------------------------------------------------
+# recipe: the pinned upstream recipe, fetched, verified and unpacked (T025).
+#
+# recipe/recipe.lock pins the repo, the exact commit and the SHA-256 of the
+# `git archive --format=tar` stream of that commit (the lock's own comments
+# explain why plain tar and not a GitHub zip: it is reproducible byte for byte
+# across hosts and git versions). The stage fetches that commit, archives it,
+# checks the stream against TARBALL_SHA256 — any mismatch fails the build — and
+# only then unpacks the research R6 subset into /opt/sopctl/recipe/:
+#
+#   soperator/installations, soperator/modules, soperator/test,
+#   soperator/README.md, soperator/VERSION
+#   modules/gpu-operator, modules/network-operator, modules/nfs-server
+#
+# and writes manifest.json (relative path → SHA-256) over the unpacked files.
+# The manifest is the integrity source for the `recipe.integrity` doctor check
+# and for the byte copies in `.sopctl/tf/` (research R6); it covers upstream
+# files only — sopctl's own pins live in /opt/sopctl/pins/ (T027).
+#
+# git comes from the tools stage, where the pinned Ubuntu git package is
+# installed; python3.14 comes from the base stage.
+# ---------------------------------------------------------------------------
+FROM tools AS recipe
+
+USER root
+
+COPY recipe/recipe.lock /tmp/recipe.lock
+RUN set -eu; \
+    . /tmp/recipe.lock; \
+    rm -f /tmp/recipe.lock; \
+    set -x; \
+    # Fetch the pinned commit only, then archive it reproducibly. The digest
+    # covers the whole archived tree, not the unpacked subset (recipe.lock);
+    # sha256sum -c exits non-zero on a mismatch and fails the build.
+    git init -q /tmp/recipe-repo; \
+    git -C /tmp/recipe-repo fetch -q --depth=1 "$REPO_URL" "$COMMIT"; \
+    git -C /tmp/recipe-repo archive --format="$ARCHIVE_FORMAT" \
+        -o /tmp/recipe.tar FETCH_HEAD; \
+    echo "${TARBALL_SHA256}  /tmp/recipe.tar" | sha256sum -c -; \
+    # Unpack the R6 subset only; tar fails if a path is missing, so a renamed
+    # or deleted upstream file fails the build instead of shipping a hole.
+    mkdir -p /opt/sopctl/recipe; \
+    tar -xf /tmp/recipe.tar -C /opt/sopctl/recipe \
+        soperator/installations soperator/modules soperator/test \
+        soperator/README.md soperator/VERSION \
+        modules/gpu-operator modules/network-operator modules/nfs-server; \
+    # manifest.json: every unpacked file's SHA-256, keyed by its path relative
+    # to /opt/sopctl/recipe. Written last; it is not part of its own manifest.
+    python3.14 -c 'import hashlib, json, pathlib; root = pathlib.Path("/opt/sopctl/recipe"); files = sorted(p for p in root.rglob("*") if p.is_file()); manifest = {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}; assert manifest, "no files unpacked"; (root / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")'; \
+    # Sanity: the unpacked VERSION agrees with the lock.
+    test "$(cat /opt/sopctl/recipe/soperator/VERSION)" = "$VERSION"; \
+    rm -rf /tmp/recipe-repo /tmp/recipe.tar
 
 # ---------------------------------------------------------------------------
 # runtime: the venv built from uv.lock; ENTRYPOINT is sopctl itself
