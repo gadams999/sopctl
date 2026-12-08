@@ -1,0 +1,26 @@
+{
+  "_comment": "Fixture standing in for /opt/sopctl/versions.json, the one file `sopctl version` reads (T021, T027, T031; research R3). The commit below is a fixture value, not the upstream SHA: recipe/recipe.lock (T023) carries the real one.",
+  "image": "0.1.0",
+  "tools": {
+    "aws-cli": "2.19.12",
+    "bash": "5.2.37-1ubuntu1",
+    "coreutils": "9.4-3ubuntu2",
+    "crane": "0.20.3",
+    "git": "1:2.48.1-0ubuntu1",
+    "jq": "1.7.1-3ubuntu1",
+    "kubectl": "1.35.0",
+    "nebius": "0.14.1",
+    "openssh-client": "1:9.9p1-3ubuntu1",
+    "python": "3.14.0",
+    "rclone": "1.67.0",
+    "terraform": "1.12.2",
+    "uv": "0.13.10"
+  },
+  "recipe": {
+    "repo": "nebius/nebius-solutions-library",
+    "version": "5.1.0",
+    "subversion": 1,
+    "commit": "02854da7c1f4e5b6a7d8e9f0a1b2c3d4e5f60718",
+    "tarball_sha256": "1a2b3c4d5e6f708192a3b4c5d6e7f808192a3b4c5d6e7f808192a3b4c5d6e7f8"
+  }
+}
