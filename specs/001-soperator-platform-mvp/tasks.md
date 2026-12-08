@@ -84,7 +84,7 @@ Structure). All tests run through `./build.sh test` inside the image's `dev` sta
 ### Implementation for User Story 1
 
 - [X] T022 [P] [US1] Complete `image/tools.lock`: the `ubuntu:26.04` index digest and the apt snapshot timestamp (from T005); version plus per-arch (amd64, arm64) download URL and SHA-256 for uv, terraform (≥ 1.12, latest 1.x), the nebius CLI, kubectl (1.35–1.37 for k8s 1.36), rclone, AWS CLI v2 and crane; pinned Ubuntu package versions for python3.14, jq, coreutils, bash, openssh-client and git (research R3)
-- [ ] T023 [P] [US1] Create `recipe/recipe.lock` with the upstream repo `nebius/nebius-solutions-library`, the full SHA of commit `02854da7`, version `5.1.0`, subversion `1` and the `git archive` tarball SHA-256 (`data-model.md` Recipe)
+- [X] T023 [P] [US1] Create `recipe/recipe.lock` with the upstream repo `nebius/nebius-solutions-library`, the full SHA of commit `02854da7`, version `5.1.0`, subversion `1` and the `git archive` tarball SHA-256 (`data-model.md` Recipe)
 - [ ] T024 [US1] Add a `tools` stage to `image/Containerfile`: install each tool from `image/tools.lock` for `TARGETARCH` and fail the build on any SHA-256 mismatch
 - [ ] T025 [US1] Add a `recipe` stage to `image/Containerfile`: fetch the archive pinned in `recipe/recipe.lock`, verify its SHA-256, unpack `soperator/{installations,modules,test,README.md,VERSION}` and top-level `modules/{gpu-operator,network-operator,nfs-server}` into `/opt/sopctl/recipe/`, and write `/opt/sopctl/recipe/manifest.json` (path → SHA-256) (research R3, R6)
 - [ ] T026 [US1] Generate `recipe/terraform.lock.hcl` inside the image with `terraform providers lock -platform=linux_amd64 -platform=linux_arm64` against `installations/example` and commit it (Constitution II)

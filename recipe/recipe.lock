@@ -1,0 +1,46 @@
+# recipe/recipe.lock — the pinned upstream recipe (research R3, R6).
+#
+# This file is a POSIX shell fragment, like image/tools.lock: the Containerfile
+# sources it (`. /tmp/recipe.lock`) and reads these variables. Keep every line
+# a plain `NAME=value` assignment with no command substitution, so sourcing it
+# under `set -eu` cannot execute anything.
+#
+# The Recipe entity (data-model.md) is built from this file: source_repo,
+# commit, version, subversion and tarball_sha256. T025 fetches the archive,
+# verifies TARBALL_SHA256 and unpacks the release subset into
+# /opt/sopctl/recipe/; T027 copies this file to /opt/sopctl/pins/recipe.lock
+# and generates the recipe section of versions.json from it.
+#
+# Values resolved against github.com/nebius/nebius-solutions-library on
+# 2026-12-08. The commit is the current default-branch HEAD and starts with
+# the `02854da7` prefix the spec pins.
+
+# --- upstream repository --------------------------------------------------
+REPO=nebius/nebius-solutions-library
+REPO_URL=https://github.com/nebius/nebius-solutions-library
+
+# --- pinned commit --------------------------------------------------------
+# Full 40-hex SHA; the spec quotes it by its first 8 characters.
+COMMIT=02854da7b841a0c090717b8ca832a8908f77156d
+
+# --- recipe version -------------------------------------------------------
+# `soperator/VERSION` and `soperator/SUBVERSION` at the commit above; the
+# recipe reports itself as `${VERSION}-${SUBVERSION}` (5.1.0-1).
+VERSION=5.1.0
+SUBVERSION=1
+
+# --- archive format and digest --------------------------------------------
+# The build verifies `git archive --format=tar` of COMMIT, **not** a GitHub
+# release zip: `git archive` normalises entry order, ownership and mtimes, so
+# the uncompressed tar stream is byte-identical on every host and git version.
+# gzip output depends on the zlib build and is not reproducible in the same
+# way, hence plain tar. The digest covers the whole archived tree, not just
+# the subset T025 unpacks — the build verifies the stream it downloaded and
+# only then unpacks the R6 paths; do not "optimise" this by hashing a
+# filtered archive.
+#
+# Reproduce with:
+#   git fetch --depth=1 "$REPO_URL" "$COMMIT"
+#   git archive --format=tar FETCH_HEAD | sha256sum
+ARCHIVE_FORMAT=tar
+TARBALL_SHA256=5d82de088462f3db6d55380b676f96ba6840089ba1854937b2715c4553af64d3
