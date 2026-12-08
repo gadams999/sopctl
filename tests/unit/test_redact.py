@@ -136,6 +136,28 @@ class TestPemBlocks:
         assert PEM_MASK not in out
 
 
+class TestStreams:
+    def test_new_stream_shares_registered_values(self, redactor: Redactor) -> None:
+        # The subprocess runner gives each stream its own buffered view.
+        stream = redactor.new_stream()
+        redactor.register(CANARY)  # registered after the stream was created
+        out = stream.redact(f"value {CANARY}\n")
+        assert CANARY not in out
+        assert MASK in out
+
+    def test_streams_have_independent_buffers(self, redactor: Redactor) -> None:
+        a = redactor.new_stream()
+        b = redactor.new_stream()
+        a.redact("half of a line")  # buffered in a only
+        assert b.redact("\n") == "\n"
+        assert a.redact(" done\n") == "half of a line done\n"
+
+    def test_contains_registered(self, redactor: Redactor) -> None:
+        redactor.register(CANARY)
+        assert redactor.contains_registered(f"x {CANARY} y")
+        assert not redactor.contains_registered("nothing to see")
+
+
 class TestSingleton:
     def test_get_redactor_is_process_wide(self) -> None:
         a = get_redactor()

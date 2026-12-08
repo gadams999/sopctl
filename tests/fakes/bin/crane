@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake crane CLI (T016): replays recorded fixtures, see tests/fakes/fake_cli.py.
+exec python3 "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/fake_cli.py" crane "$@"

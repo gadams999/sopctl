@@ -14,7 +14,9 @@ passes through one :class:`Redactor` per process, obtained with
 
 :meth:`Redactor.redact` is line-oriented and holds back partial lines, so a
 registered value split across streamed chunks is never emitted before its
-line is complete.
+line is complete. Streamed output with several concurrent streams (stdout and
+stderr of one subprocess) gives each stream its own buffered view with
+:meth:`Redactor.new_stream`; views share the registered values.
 """
 
 from __future__ import annotations
@@ -73,33 +75,31 @@ _PATTERNS: list[tuple[re.Pattern[str], object]] = [
 ]
 
 
-class Redactor:
-    """Masks secrets in text. One instance per process (see get_redactor).
+def _mask_line(line: str, exact: list[str]) -> str:
+    """Apply the patterns and the registered exact values to one line."""
+    for pattern, replacement in _PATTERNS:
+        line = pattern.sub(replacement, line)
+    for value in exact:
+        if value in line:
+            line = line.replace(value, MASK)
+    return line
 
-    Instances are thread-safe; the subprocess runner feeds stdout and stderr
-    from separate threads.
+
+class _StreamState:
+    """Line buffer and PEM state for one output stream.
+
+    Shares the Redactor's lock and registered values, so values registered
+    while a stream is open are still masked.
     """
 
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._exact: list[str] = []
+    def __init__(self, lock: threading.Lock, exact: list[str]) -> None:
+        self._lock = lock
+        self._exact = exact
         self._buffer = ""
         self._in_pem = False
 
-    def register(self, value: str) -> None:
-        """Register an exact secret value to mask everywhere it appears.
-
-        Values shorter than ``MIN_REGISTERED_LENGTH`` or containing newlines
-        are ignored (they cannot be matched line by line).
-        """
-        if not value or "\n" in value or len(value) < MIN_REGISTERED_LENGTH:
-            return
-        with self._lock:
-            if value not in self._exact:
-                self._exact.append(value)
-
     def redact(self, chunk: str) -> str:
-        """Feed one chunk of a stream and return the safe part to emit.
+        """Feed one chunk of the stream and return the safe part to emit.
 
         Complete lines (terminated by ``\\n``) are masked and returned; a
         trailing partial line is held until the next chunk completes it, so
@@ -123,15 +123,6 @@ class Redactor:
             self._in_pem = in_pem  # flush does not end a PEM block mid-stream
             return masked + "\n" if masked else ""
 
-    def mask_line(self, line: str) -> str:
-        """Mask secrets in a standalone string (no streaming state).
-
-        PEM state is not tracked here; the streaming :meth:`redact` is the
-        entry point for streamed output. Safe to call concurrently.
-        """
-        with self._lock:
-            return self._mask_line(line)
-
     def _mask_line(self, line: str) -> str:
         # Caller holds self._lock.
         if self._in_pem:
@@ -141,12 +132,58 @@ class Redactor:
         if _PEM_BEGIN.search(line):
             self._in_pem = _PEM_END.search(line) is None
             return PEM_MASK
-        for pattern, replacement in _PATTERNS:
-            line = pattern.sub(replacement, line)
-        for value in self._exact:
-            if value in line:
-                line = line.replace(value, MASK)
-        return line
+        return _mask_line(line, self._exact)
+
+
+class Redactor:
+    """Masks secrets in text. One instance per process (see get_redactor).
+
+    Instances are thread-safe; the subprocess runner feeds stdout and stderr
+    from separate threads, each with its own :meth:`new_stream`.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._exact: list[str] = []
+        self._state = _StreamState(self._lock, self._exact)
+
+    def register(self, value: str) -> None:
+        """Register an exact secret value to mask everywhere it appears.
+
+        Values shorter than ``MIN_REGISTERED_LENGTH`` or containing newlines
+        are ignored (they cannot be matched line by line).
+        """
+        if not value or "\n" in value or len(value) < MIN_REGISTERED_LENGTH:
+            return
+        with self._lock:
+            if value not in self._exact:
+                self._exact.append(value)
+
+    def new_stream(self) -> _StreamState:
+        """A buffered stream view sharing this Redactor's registered values."""
+        return _StreamState(self._lock, self._exact)
+
+    def contains_registered(self, text: str) -> bool:
+        """True when a registered exact value occurs in ``text``."""
+        with self._lock:
+            return any(value in text for value in self._exact)
+
+    def mask_line(self, line: str) -> str:
+        """Mask secrets in a standalone string (no streaming state).
+
+        PEM state is not tracked here; the streaming :meth:`redact` is the
+        entry point for streamed output. Safe to call concurrently.
+        """
+        with self._lock:
+            return _mask_line(line, self._exact)
+
+    def redact(self, chunk: str) -> str:
+        """Feed one chunk; see :meth:`_StreamState.redact`."""
+        return self._state.redact(chunk)
+
+    def flush(self) -> str:
+        """Flush the convenience stream; see :meth:`_StreamState.flush`."""
+        return self._state.flush()
 
 
 _REDACTOR = Redactor()
