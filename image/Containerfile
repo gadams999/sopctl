@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
 #
-# sopctl image — stages: base → tools → recipe → runtime → dev.
-# The tools and recipe stages are in place (T024, T025); T027 wires the tools,
-# recipe and provider mirror into the runtime stage.
+# sopctl image — stages: base → tools → recipe → mirror → runtime → dev.
+# The tools and recipe stages are in place (T024, T025); the mirror stage and
+# the runtime wiring (provider mirror, pins, versions.json, TF_CLI_CONFIG_FILE)
+# are T027.
 #
 # Nothing is installed into the system Python (research R2, R3): no pip,
 # no --break-system-packages. All Python dependencies live in the uv-managed
@@ -187,15 +188,92 @@ RUN set -eu; \
     rm -rf /tmp/recipe-repo /tmp/recipe.tar
 
 # ---------------------------------------------------------------------------
-# runtime: the venv built from uv.lock; ENTRYPOINT is sopctl itself
+# mirror: the provider packages the recipe's lock pins, fetched once at build
+# time into /opt/sopctl/tf-mirror (research R3, Constitution II).
+#
+# recipe/terraform.lock.hcl (T026) is copied into the example installation as
+# the lock file; `terraform providers mirror` then mirrors exactly the locked
+# provider versions — no newer release can slip in. This is the only stage that
+# talks to the Terraform registry; the runtime stage's `init` is offline
+# against the mirror via TF_CLI_CONFIG_FILE. The image builds for the host's
+# own architecture only (T028), so the mirror carries that architecture's
+# provider packages.
 # ---------------------------------------------------------------------------
-FROM base AS runtime
+FROM recipe AS mirror
 
+USER root
+
+COPY recipe/terraform.lock.hcl /opt/sopctl/recipe/soperator/installations/example/.terraform.lock.hcl
+RUN set -eu; \
+    cd /opt/sopctl/recipe/soperator/installations/example; \
+    terraform providers mirror /opt/sopctl/tf-mirror; \
+    # Sanity: every provider the lock names has a package in the mirror.
+    grep -o 'registry\.terraform\.io/[^/"]*/[^/"]*' .terraform.lock.hcl | sort -u | \
+        while read -r provider; do \
+            test -d "/opt/sopctl/tf-mirror/$provider" || { \
+                echo "mirror is missing $provider" >&2; exit 1; }; \
+        done
+
+# ---------------------------------------------------------------------------
+# runtime: the tools, recipe and provider mirror from the stages above, plus
+# sopctl's own pins, the CLI config for the offline mirror, versions.json and
+# the venv built from uv.lock. ENTRYPOINT is sopctl itself.
+#
+# FR-001/FR-005 (research R3): everything sopctl reads at runtime ships in the
+# image — no repository checkout, no registry access, no credentials. The pins
+# live in /opt/sopctl/pins/ (outside /opt/sopctl/recipe/, so the upstream
+# manifest stays upstream-only); the installed container never sees the
+# repository. No layer above writes a credential anywhere: the locks hold only
+# versions, URLs and digests (a tests/unit scan enforces it).
+# ---------------------------------------------------------------------------
+FROM mirror AS runtime
+
+# The project files come first: versions.json below reads the image version
+# from pyproject.toml, and the venv is built from them as sopctl further down.
 COPY --chown=sopctl:sopctl pyproject.toml uv.lock README.md ./
 COPY --chown=sopctl:sopctl src/ src/
+
+USER root
+
+# sopctl's own pinned files (research R3). sopctl_overrides.tftest.hcl is a
+# stub until T055 fills it in; it ships either way so the layout is fixed.
+COPY --chown=sopctl:sopctl recipe/recipe.lock recipe/terraform.lock.hcl recipe/sopctl_overrides.tftest.hcl \
+    /opt/sopctl/pins/
+
+# The CLI config that makes `terraform init` offline: a filesystem mirror over
+# /opt/sopctl/tf-mirror, with direct downloads excluded for the registry
+# namespace so nothing silently reaches the network (research R3).
+COPY <<'EOF' /opt/sopctl/terraformrc
+provider_installation {
+  filesystem_mirror {
+    path = "/opt/sopctl/tf-mirror"
+    include = ["registry.terraform.io/*/*"]
+  }
+  direct {
+    exclude = ["registry.terraform.io/*/*"]
+  }
+}
+EOF
+
+# versions.json: image version, tool versions and the recipe version and commit
+# taken from the pins — the one file `sopctl version` reads (T021, T031).
+COPY image/tools.lock /tmp/tools.lock
+COPY image/write_versions.py /tmp/write_versions.py
+RUN python3.14 /tmp/write_versions.py \
+        --pyproject /home/sopctl/pyproject.toml \
+        --tools-lock /tmp/tools.lock \
+        --recipe-lock /opt/sopctl/pins/recipe.lock \
+        --out /opt/sopctl/versions.json && \
+    rm -f /tmp/tools.lock /tmp/write_versions.py && \
+    # The upstream stages wrote /opt/sopctl as root; sopctl must own it.
+    chown -R sopctl:sopctl /opt/sopctl /opt/sopctl/terraformrc
+
+USER sopctl
+
 RUN mkdir -p /opt/sopctl/venv && \
     uv sync --frozen --no-dev --python /usr/bin/python3.14
-ENV PATH=/opt/sopctl/venv/bin:$PATH
+ENV PATH=/opt/sopctl/venv/bin:$PATH \
+    TF_CLI_CONFIG_FILE=/opt/sopctl/terraformrc
 ENTRYPOINT ["sopctl"]
 
 # ---------------------------------------------------------------------------
